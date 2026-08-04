@@ -56,7 +56,12 @@ select{
 @media (max-width:1280px){.stamp{display:none}.stamp.stale{display:inline}}
 
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px}
-.schema{padding:6px 10px}
+.schema{padding:6px 10px;position:relative}
+.ovrbtn{position:absolute;top:10px;right:12px;z-index:5;background:var(--card2);border:1px solid var(--line);
+  border-radius:9px;color:var(--dim);padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;
+  white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.ovrbtn.on{color:var(--txt);border-color:rgba(232,163,61,.6);background:rgba(232,163,61,.12)}
+.ovrbtn:disabled{opacity:.5;cursor:default}
 .schema svg{display:block;width:100%;height:auto;max-height:44dvh}
 
 /* ---------- SVG ---------- */
@@ -223,6 +228,7 @@ footer{color:var(--dim);font-size:10px;text-align:center;padding:2px 0 6px}
 <div id="pageAnlage">
 
 <section class="card schema">
+<button class="ovrbtn" id="btnBoost" onclick="doBoost()">💨 Stoßlüften</button>
 <svg viewBox="0 0 1120 430" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
 
   <!-- ===== Luftkanäle ===== -->
@@ -678,9 +684,10 @@ function pinKey(k) {
 
 // ---------- Schreiben ----------
 async function sendPost(body) {
-  // Grundfunktionen (Ein/Aus, Stufe bzw. Modus) sind je nach Konfiguration
-  // von der PIN-Abfrage ausgenommen
-  const pinFree = !!body.ident && (D.pinFree || []).indexOf(body.ident) >= 0;
+  // Grundfunktionen (Ein/Aus, Stufe bzw. Modus, Override, Stoßlüften) sind
+  // je nach Konfiguration von der PIN-Abfrage ausgenommen
+  const pinFree = body.cmd === 'boost'
+    || (!!body.ident && (D.pinFree || []).indexOf(body.ident) >= 0);
   let pin = cachedPin;
   if (D.pinRequired && !pinFree && !pin) {
     pin = await askPin();
@@ -721,6 +728,20 @@ async function setVal(ident, value) {
   setTimeout(load, 1200);
 }
 
+// Stoßlüften: Boost starten bzw. laufenden Boost stoppen
+async function doBoost() {
+  if (!D.writeEnabled) return;
+  const running = D.boostUntil > Math.floor(Date.now() / 1000);
+  try {
+    const ok = await sendPost({cmd: 'boost'});
+    if (ok === null) return;
+    if (ok === true) toast(running ? '✓ Stoßlüften beendet' : '✓ Stoßlüften gestartet', 'ok');
+  } catch (e) {
+    toast('Stoßlüften fehlgeschlagen (' + e.message + ')');
+  }
+  setTimeout(load, 1200);
+}
+
 async function resetAlarms() {
   if (!D.writeEnabled) return;
   try {
@@ -739,7 +760,9 @@ function switchPage(p) {
   $('pageDetails').style.display = (p === 'details') ? '' : 'none';
   $('navAnlage').classList.toggle('active', p !== 'details');
   $('navDetails').classList.toggle('active', p === 'details');
-  localStorage.setItem('pair_page', p);
+  // sessionStorage: innerhalb einer Sitzung bleibt die Seite erhalten,
+  // ein frisch geöffnetes WebView (IPSView) startet immer mit der Anlage
+  sessionStorage.setItem('pair_page', p);
   if (p === 'details') {
     loadWeekplan(false);
     if (zeitOpen) loadSchedule(false);
@@ -1341,6 +1364,18 @@ function render() {
 
   updateWpNow();
 
+  // Stoßlüften-Button im Anlagenbild
+  const bb = $('btnBoost');
+  const boostLeft = has('boostUntil') ? D.boostUntil - Math.floor(Date.now() / 1000) : 0;
+  if (boostLeft > 0) {
+    bb.textContent = '💨 Lüften läuft · noch ' + Math.ceil(boostLeft / 60) + ' min – stoppen';
+    bb.classList.add('on');
+  } else {
+    bb.textContent = '💨 Stoßlüften (' + (D.boostMinutes || 30) + ' min)';
+    bb.classList.remove('on');
+  }
+  bb.disabled = !D.writeEnabled;
+
   // Wochenplan aktiv/pausiert
   const bw = $('btnWpActive');
   if (has('WochenplanAktiv')) {
@@ -1371,7 +1406,7 @@ async function load() {
 
 // Startzustand erst hier herstellen – ab jetzt sind alle Variablen initialisiert
 applyZeitOpen();
-switchPage(localStorage.getItem('pair_page') || 'anlage');
+switchPage(sessionStorage.getItem('pair_page') || 'anlage');
 load();
 setInterval(load, 10000);
 </script>

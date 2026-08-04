@@ -87,7 +87,15 @@
                 {
                     "type": "CheckBox",
                     "name": "PinExemptBasic",
-                    "caption": "Grundfunktionen ohne PIN (Ein/Aus und Stufe bzw. Betriebsmodus) – Sollwerte und Einstellungen bleiben geschützt"
+                    "caption": "Grundfunktionen ohne PIN (Ein/Aus, Stufe bzw. Betriebsmodus, Override, Stoßlüften) – Sollwerte und Einstellungen bleiben geschützt"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "BoostMinutes",
+                    "caption": "Dauer Stoßlüften (Button im Anlagenbild)",
+                    "suffix": " Minuten",
+                    "minimum": 5,
+                    "maximum": 120
                 }
             ]
         }

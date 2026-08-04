@@ -96,7 +96,8 @@ Voraussetzung: Das Gerät ist per LAN erreichbar und Port 502 ist offen
 | Dashboard-WebHook | an | Registriert `/hook/poloair` und liefert dort das HTML-Dashboard aus. |
 | Alle Werte automatisch archivieren | an | Aktiviert das Logging aller Zahlen-/Bool-Variablen im Archive Control. |
 | PIN für Dashboard | leer | Wenn gesetzt, verlangt das Dashboard vor jeder Änderung diese PIN (eigener Ziffernblock, PIN wird pro Sitzung gemerkt). |
-| Grundfunktionen ohne PIN | an | Ein/Aus und Stufe (C4) bzw. Betriebsmodus (C6) sind auch bei gesetzter PIN direkt schaltbar. Sollwerte, Luftmengen, Timer und Alarm-Quittierung bleiben PIN-geschützt. Ohne Haken gilt die PIN für alles. |
+| Grundfunktionen ohne PIN | an | Ein/Aus, Stufe (C4) bzw. Betriebsmodus (C6), Override und Stoßlüften sind auch bei gesetzter PIN direkt schaltbar. Sollwerte, Luftmengen, Timer, Zeitpläne und Alarm-Quittierung bleiben PIN-geschützt. Ohne Haken gilt die PIN für alles. |
+| Dauer Stoßlüften | 30 min | 5–120 min | Laufzeit des Stoßlüften-Buttons im Anlagenbild: Stufe 3 für diese Dauer, danach automatisch zurück auf die vorherige Stufe (erneuter Klick stoppt sofort). |
 
 ## Dashboard
 
@@ -127,6 +128,7 @@ Aufruf: `http://<Symcon-IP>:3777/hook/poloair`
 | `PAIR_CreateWeekplan(int $id)` | Legt einen **IPS-Wochenplan** unter der Instanz an, der die Stufe schaltet (Aktionen: Aus, Stufe 1–3). Flexibler als das Geräte-Zeitprogramm: beliebig viele Schaltpunkte, Zeiten über Mitternacht, grafische Bearbeitung. Gerät dabei auf Manuell lassen (AUTO aus). |
 | `PAIR_ScheduleAction(int $id, int $Level)` | Schaltziel des Wochenplans: 0 = Gerät aus, 1–3 = Stufe (schaltet bei Bedarf ein und von AUTO auf Manuell). Auch für eigene Skripte/Automationen nutzbar. |
 | `PAIR_SetWeekplanActive(int $id, bool $Active)` | Wochenplan aktivieren/pausieren. Alternativ über die Variable **„Wochenplan aktiv"** oder den Button in der Dashboard-Kachel; pausiert bleibt die zuletzt gestellte Stufe stehen (z. B. für Urlaub). |
+| `PAIR_Boost(int $id)` | Stoßlüften starten (Stufe 3 für die konfigurierte Dauer, danach automatisch zurück); erneuter Aufruf stoppt sofort. Auch für Taster/Automationen nutzbar. |
 
 ### Geräte-Zeitprogramm vs. Symcon-Wochenplan
 

@@ -129,6 +129,7 @@ class PoloAir extends IPSModule
         $this->RegisterPropertyBoolean('EnableArchive', true);
         $this->RegisterPropertyString('PinCode', '');
         $this->RegisterPropertyBoolean('PinExemptBasic', true);
+        $this->RegisterPropertyInteger('BoostMinutes', 30);
 
         // Adress-Offset: die Registernummern der Doku sind 1-basiert, auf dem Bus
         // meist 0-basiert (Registernummer-1). Wird automatisch erkannt. -99 = unbekannt.
@@ -140,7 +141,12 @@ class PoloAir extends IPSModule
         // Strömungseinheit lt. C6-Register 28 (0 = m³/h, 1 = l/s)
         $this->RegisterAttributeInteger('FlowUnit', 0);
 
+        // Stoßlüften: gemerkte Ausgangsstufe und Endzeitpunkt
+        $this->RegisterAttributeInteger('BoostPrev', -1);
+        $this->RegisterAttributeInteger('BoostUntil', 0);
+
         $this->RegisterTimer('Update', 0, 'PAIR_Update($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('BoostEnd', 0, 'PAIR_BoostEnd($_IPS[\'TARGET\']);');
     }
 
     public function ApplyChanges()
@@ -209,8 +215,61 @@ class PoloAir extends IPSModule
             return [];
         }
         return ($this->ctrl() === self::CTRL_C4)
-            ? ['Power', 'Stufe']
+            ? ['Power', 'Stufe', 'OVREnable']
             : ['Power', 'Modus'];
+    }
+
+    // =====================================================================
+    // Stoßlüften (modulgesteuerter Boost mit automatischer Rückkehr)
+    // =====================================================================
+
+    /**
+     * Startet das Stoßlüften (Stufe 3 für die konfigurierte Dauer, danach
+     * automatisch zurück auf die vorherige Stufe). Läuft bereits ein Boost,
+     * wird er beendet und die vorherige Stufe sofort wiederhergestellt.
+     */
+    public function Boost(): bool
+    {
+        if ($this->ReadAttributeInteger('BoostUntil') > time()) {
+            $this->BoostEnd();
+            return true;
+        }
+
+        $ident = ($this->ctrl() === self::CTRL_C4) ? 'Stufe' : 'Modus';
+        $vid = @$this->GetIDForIdent($ident);
+        $prev = ($vid !== false && $vid > 0) ? (int) GetValue($vid) : -1;
+
+        $this->RequestAction($ident, 3);
+
+        $minutes = max(1, $this->ReadPropertyInteger('BoostMinutes'));
+        $this->WriteAttributeInteger('BoostPrev', $prev);
+        $this->WriteAttributeInteger('BoostUntil', time() + $minutes * 60);
+        $this->SetTimerInterval('BoostEnd', $minutes * 60 * 1000);
+        return true;
+    }
+
+    /**
+     * Beendet das Stoßlüften und stellt die vorherige Stufe wieder her.
+     */
+    public function BoostEnd(): void
+    {
+        $this->SetTimerInterval('BoostEnd', 0);
+        $prev = $this->ReadAttributeInteger('BoostPrev');
+        $this->WriteAttributeInteger('BoostPrev', -1);
+        $this->WriteAttributeInteger('BoostUntil', 0);
+
+        $ident = ($this->ctrl() === self::CTRL_C4) ? 'Stufe' : 'Modus';
+        // Ausgangsstufe wiederherstellen; war sie nicht manuell stellbar
+        // (z. B. Standby), auf Normal (2) zurückfallen
+        $max = ($this->ctrl() === self::CTRL_C4) ? 3 : 4;
+        if ($prev < 1 || $prev > $max) {
+            $prev = 2;
+        }
+        try {
+            $this->RequestAction($ident, $prev);
+        } catch (Throwable $e) {
+            $this->SendDebug('Boost', 'Rückstellung fehlgeschlagen: ' . $e->getMessage(), 0);
+        }
     }
 
     // =====================================================================
@@ -706,14 +765,15 @@ class PoloAir extends IPSModule
             $payload = json_decode(file_get_contents('php://input'), true);
             $ident = (string) ($payload['ident'] ?? '');
             $cmd = (string) ($payload['cmd'] ?? '');
-            if (!in_array($cmd, ['resetAlarms', 'setScheduleDay', 'setWeekplan', 'createWeekplan'], true)
+            if (!in_array($cmd, ['resetAlarms', 'setScheduleDay', 'setWeekplan', 'createWeekplan', 'boost'], true)
                 && $ident !== 'WochenplanAktiv' && !isset($this->writeMap()[$ident])) {
                 http_response_code(400);
                 echo json_encode(['ok' => false, 'error' => 'invalid ident']);
                 return;
             }
             $pin = $this->ReadPropertyString('PinCode');
-            $pinFree = ($cmd === '') && in_array($ident, $this->pinFreeIdents(), true);
+            $pinFree = ($cmd === 'boost')
+                || (($cmd === '') && in_array($ident, $this->pinFreeIdents(), true));
             if ($pin !== '' && !$pinFree && (string) ($payload['pin'] ?? '') !== $pin) {
                 http_response_code(403);
                 header('Content-Type: application/json');
@@ -739,6 +799,8 @@ class PoloAir extends IPSModule
                     }
                 } elseif ($cmd === 'createWeekplan') {
                     $this->CreateWeekplan();
+                } elseif ($cmd === 'boost') {
+                    $this->Boost();
                 } else {
                     IPS_RequestAction($this->InstanceID, $ident, $payload['value'] ?? null);
                 }
@@ -821,6 +883,8 @@ class PoloAir extends IPSModule
             'energy'       => $this->ReadPropertyBoolean('EnableEnergy'),
             'interval'     => $this->ReadPropertyInteger('Interval'),
             'flowUnit'     => $this->ReadAttributeInteger('FlowUnit') === 1 ? 'l/s' : 'm³/h',
+            'boostUntil'   => $this->ReadAttributeInteger('BoostUntil'),
+            'boostMinutes' => $this->ReadPropertyInteger('BoostMinutes'),
             'version'      => is_array($lib) ? (string) ($lib['Version'] ?? '') : ''
         ];
         foreach ($idents as $ident) {
