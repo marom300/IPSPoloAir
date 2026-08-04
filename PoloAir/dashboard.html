@@ -354,6 +354,9 @@ footer{color:var(--dim);font-size:10px;text-align:center;padding:2px 0 6px}
       <button class="toggle c4only" id="btnSaison" onclick="setVal('Saison',!D.Saison)">Saison</button>
     </div>
     <div class="kv c6only"><span class="k">Nächster Modus</span><span class="v" id="t_next">–</span></div>
+    <div class="row2"><span class="sub">Stoßlüften-Dauer</span>
+      <div class="stepper" data-ident="BoostDauer" data-step="5" data-dec="0" data-unit=" min">
+        <button onclick="step(this,-1)">−</button><span class="val">–</span><button onclick="step(this,1)">+</button></div></div>
     <div class="row2 c4only"><span class="sub">Sollwert</span>
       <div class="stepper" data-ident="SollTemp" data-step="0.5" data-dec="1" data-unit=" °C">
         <button onclick="step(this,-1)">−</button><span class="val">–</span><button onclick="step(this,1)">+</button></div></div>
@@ -1372,7 +1375,7 @@ function render() {
     bb.textContent = '💨 Lüften läuft · noch ' + Math.ceil(boostLeft / 60) + ' min – stoppen';
     bb.classList.add('on');
   } else {
-    bb.textContent = '💨 Stoßlüften (' + (D.boostMinutes || 30) + ' min)';
+    bb.textContent = '💨 Stoßlüften (' + (has('BoostDauer') ? D.BoostDauer : (D.boostMinutes || 30)) + ' min)';
     bb.classList.remove('on');
   }
   bb.disabled = !D.writeEnabled;

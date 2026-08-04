@@ -92,7 +92,7 @@
                 {
                     "type": "NumberSpinner",
                     "name": "BoostMinutes",
-                    "caption": "Dauer Stoßlüften (Button im Anlagenbild)",
+                    "caption": "Startwert Dauer Stoßlüften (danach über die Variable bzw. das Dashboard einstellbar)",
                     "suffix": " Minuten",
                     "minimum": 5,
                     "maximum": 120

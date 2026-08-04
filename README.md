@@ -97,7 +97,7 @@ Voraussetzung: Das Gerät ist per LAN erreichbar und Port 502 ist offen
 | Alle Werte automatisch archivieren | an | Aktiviert das Logging aller Zahlen-/Bool-Variablen im Archive Control. |
 | PIN für Dashboard | leer | Wenn gesetzt, verlangt das Dashboard vor jeder Änderung diese PIN (eigener Ziffernblock, PIN wird pro Sitzung gemerkt). |
 | Grundfunktionen ohne PIN | an | Ein/Aus, Stufe (C4) bzw. Betriebsmodus (C6), Override und Stoßlüften sind auch bei gesetzter PIN direkt schaltbar. Sollwerte, Luftmengen, Timer, Zeitpläne und Alarm-Quittierung bleiben PIN-geschützt. Ohne Haken gilt die PIN für alles. |
-| Dauer Stoßlüften | 30 min | 5–120 min | Laufzeit des Stoßlüften-Buttons im Anlagenbild: Stufe 3 für diese Dauer, danach automatisch zurück auf die vorherige Stufe (erneuter Klick stoppt sofort). |
+| Startwert Dauer Stoßlüften | 30 min | 5–120 min | Nur der Anfangswert. Die tatsächliche Dauer steht in der Variable **„Dauer Stoßlüften"** und ist direkt im Dashboard (Betrieb-Kachel) oder in der Visualisierung einstellbar. Stoßlüften = Stufe 3 für diese Dauer, danach automatisch zurück auf die vorherige Stufe (erneuter Klick stoppt sofort). |
 
 ## Dashboard
 

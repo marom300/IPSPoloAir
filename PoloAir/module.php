@@ -162,6 +162,13 @@ class PoloAir extends IPSModule
         $this->MaintainVariables();
         $this->SetupArchive();
 
+        // Stoßlüften-Dauer: neu angelegte Variable mit dem Startwert aus der
+        // Konfiguration befüllen (danach zählt nur noch die Variable)
+        $vid = @$this->GetIDForIdent('BoostDauer');
+        if ($vid !== false && $vid > 0 && (int) GetValue($vid) < 5) {
+            SetValue($vid, max(5, $this->ReadPropertyInteger('BoostMinutes')));
+        }
+
         if ($this->ReadPropertyBoolean('EnableDashboard')) {
             $this->RegisterHook(self::WEBHOOK);
         }
@@ -254,11 +261,27 @@ class PoloAir extends IPSModule
 
         $this->RequestAction($ident, 3);
 
-        $minutes = max(1, $this->ReadPropertyInteger('BoostMinutes'));
+        $minutes = $this->boostMinutes();
         $this->WriteAttributeInteger('BoostPrev', $prev);
         $this->WriteAttributeInteger('BoostUntil', time() + $minutes * 60);
         $this->SetTimerInterval('BoostEnd', $minutes * 60 * 1000);
         return true;
+    }
+
+    /**
+     * Wirksame Stoßlüften-Dauer: Variable (im Dashboard einstellbar),
+     * sonst der Startwert aus der Konfiguration.
+     */
+    private function boostMinutes(): int
+    {
+        $vid = @$this->GetIDForIdent('BoostDauer');
+        if ($vid !== false && $vid > 0) {
+            $v = (int) GetValue($vid);
+            if ($v >= 5 && $v <= 120) {
+                return $v;
+            }
+        }
+        return max(5, $this->ReadPropertyInteger('BoostMinutes'));
     }
 
     /**
@@ -581,6 +604,17 @@ class PoloAir extends IPSModule
 
     public function RequestAction($Ident, $Value)
     {
+        // Stoßlüften-Dauer ist eine reine Symcon-Variable, kein Modbus-Register
+        if ($Ident === 'BoostDauer') {
+            if (!$this->ReadPropertyBoolean('EnableWrite')) {
+                $this->LogMessage('Schreibzugriff ist in der Instanzkonfiguration deaktiviert.', KL_WARNING);
+                return;
+            }
+            $this->assertRange((int) $Value, 5, 120, $Ident);
+            $this->SetValueSafe('BoostDauer', (int) $Value);
+            return;
+        }
+
         // Wochenplan aktivieren/pausieren ist kein Modbus-Register
         if ($Ident === 'WochenplanAktiv') {
             if (!$this->ReadPropertyBoolean('EnableWrite')) {
@@ -779,7 +813,8 @@ class PoloAir extends IPSModule
             $ident = (string) ($payload['ident'] ?? '');
             $cmd = (string) ($payload['cmd'] ?? '');
             if (!in_array($cmd, ['resetAlarms', 'setScheduleDay', 'setWeekplan', 'createWeekplan', 'boost'], true)
-                && $ident !== 'WochenplanAktiv' && !isset($this->writeMap()[$ident])) {
+                && !in_array($ident, ['WochenplanAktiv', 'BoostDauer'], true)
+                && !isset($this->writeMap()[$ident])) {
                 http_response_code(400);
                 echo json_encode(['ok' => false, 'error' => 'invalid ident']);
                 return;
@@ -853,7 +888,7 @@ class PoloAir extends IPSModule
     {
         $idents = [
             // gemeinsam
-            'Power', 'AutoMode', 'WochenplanAktiv', 'StatusText', 'Ventilator', 'Rotor', 'Heizen', 'Kuehlen',
+            'Power', 'AutoMode', 'WochenplanAktiv', 'BoostDauer', 'StatusText', 'Ventilator', 'Rotor', 'Heizen', 'Kuehlen',
             'Stoerung', 'Warnung', 'AlarmText',
             'ZuluftTemp', 'WasserTemp', 'ZuluftVent', 'AbluftVent', 'Waermetauscher', 'ElHeizer',
             'Firmware', 'LastUpdate',
@@ -1622,6 +1657,7 @@ class PoloAir extends IPSModule
             ['StatusText', 'Status', 3, '', 14, true, false],
             ['AutoMode', 'AUTO-Modus', 0, '~Switch', 13, true, $w],
             ['WochenplanAktiv', 'Wochenplan aktiv', 0, '~Switch', 17, true, $w],
+            ['BoostDauer', 'Dauer Stoßlüften', 1, 'PAIR.BoostMin', 18, true, $w],
             ['Ventilator', 'Ventilatoren', 0, 'PAIR.Aktiv', 20, true, false],
             ['Rotor', 'Wärmetauscher aktiv', 0, 'PAIR.Aktiv', 21, true, false],
             ['Heizen', 'Heizen', 0, 'PAIR.Aktiv', 22, true, false],
@@ -1740,6 +1776,7 @@ class PoloAir extends IPSModule
         $this->ProfileInt('PAIR.ppm', ' ppm', 0, 2000, 50, 'Leaf');
         $this->ProfileInt('PAIR.Minuten', ' min', 0, 300, 5, 'Clock');
         $this->ProfileInt('PAIR.OVRMin', ' min', 0, 90, 5, 'Clock');
+        $this->ProfileInt('PAIR.BoostMin', ' min', 5, 120, 5, 'Clock');
 
         if (!IPS_VariableProfileExists('PAIR.Aktiv')) {
             IPS_CreateVariableProfile('PAIR.Aktiv', 0);
@@ -1829,7 +1866,7 @@ class PoloAir extends IPSModule
             return;
         }
         $ac = $acIDs[0];
-        $skip = ['StatusText' => true, 'AlarmText' => true, 'Firmware' => true, 'LastUpdate' => true];
+        $skip = ['StatusText' => true, 'AlarmText' => true, 'Firmware' => true, 'LastUpdate' => true, 'BoostDauer' => true];
 
         $changed = false;
         foreach (IPS_GetChildrenIDs($this->InstanceID) as $cid) {
