@@ -87,7 +87,7 @@
                 {
                     "type": "CheckBox",
                     "name": "PinExemptBasic",
-                    "caption": "Grundfunktionen ohne PIN (Ein/Aus, Stufe bzw. Betriebsmodus, Override, Stoßlüften) – Sollwerte und Einstellungen bleiben geschützt"
+                    "caption": "Grundfunktionen ohne PIN (Ein/Aus, Stufe bzw. Betriebsmodus, Override, Stoßlüften inkl. Dauer) – Sollwerte und Einstellungen bleiben geschützt"
                 },
                 {
                     "type": "NumberSpinner",

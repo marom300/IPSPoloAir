@@ -222,8 +222,8 @@ class PoloAir extends IPSModule
             return [];
         }
         return ($this->ctrl() === self::CTRL_C4)
-            ? ['Power', 'Stufe', 'OVREnable']
-            : ['Power', 'Modus'];
+            ? ['Power', 'Stufe', 'OVREnable', 'BoostDauer']
+            : ['Power', 'Modus', 'BoostDauer'];
     }
 
     // =====================================================================
