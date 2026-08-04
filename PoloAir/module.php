@@ -235,6 +235,19 @@ class PoloAir extends IPSModule
             return true;
         }
 
+        // Läuft der Geräte-Override (OVR), erst beenden – sonst laufen zwei
+        // Timer parallel und das Verhalten wird unvorhersehbar
+        if ($this->ctrl() === self::CTRL_C4) {
+            $vidO = @$this->GetIDForIdent('OVREnable');
+            $vidR = @$this->GetIDForIdent('OVRRest');
+            $ovrActive = ($vidO !== false && $vidO > 0 && GetValue($vidO))
+                || ($vidR !== false && $vidR > 0 && GetValue($vidR) > 0);
+            if ($ovrActive && $this->writeRegister(1111, 0)) {
+                $this->SetValueSafe('OVREnable', false);
+                $this->SetValueSafe('OVRRest', 0);
+            }
+        }
+
         $ident = ($this->ctrl() === self::CTRL_C4) ? 'Stufe' : 'Modus';
         $vid = @$this->GetIDForIdent($ident);
         $prev = ($vid !== false && $vid > 0) ? (int) GetValue($vid) : -1;

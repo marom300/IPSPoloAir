@@ -1195,6 +1195,7 @@ function render() {
   b += badge('Kühlen', !!D.Kuehlen, 'b-cool');
   if (c4) {
     b += badge('AUTO', !!D.AutoMode);
+    b += badge('Override', !!D.OVREnable || (D.OVRRest || 0) > 0, 'b-heat');
     if (has('Saison')) b += badge(D.Saison ? 'Winter' : 'Sommer', true, D.Saison ? 'b-cool' : 'b-heat');
   } else {
     b += badge('Bypass', !!D.FreiesKuehlen, 'b-cool');
