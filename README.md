@@ -130,6 +130,11 @@ Aufruf: `http://<Symcon-IP>:3777/hook/poloair`
 | `PAIR_SetWeekplanActive(int $id, bool $Active)` | Wochenplan aktivieren/pausieren. Alternativ über die Variable **„Wochenplan aktiv"** oder den Button in der Dashboard-Kachel; pausiert bleibt die zuletzt gestellte Stufe stehen (z. B. für Urlaub). |
 | `PAIR_Boost(int $id)` | Stoßlüften starten (Stufe 3 für die konfigurierte Dauer, danach automatisch zurück); erneuter Aufruf stoppt sofort. Auch für Taster/Automationen nutzbar. |
 
+Für IPSView/WebFront gibt es zusätzlich die Schalter-Variable **„Stoßlüften"**
+(`BoostAktiv`): einschalten startet den Boost, ausschalten stoppt ihn, und der
+Schalter zeigt jederzeit an, ob gerade ein Boost läuft — einfach die Variable
+direkt mit einem Button/Schalter in der Visualisierung verknüpfen.
+
 ### Geräte-Zeitprogramm vs. Symcon-Wochenplan
 
 Das interne C4-Zeitprogramm kann nur **3 Fenster pro Tag**, keine Fenster über

@@ -222,8 +222,8 @@ class PoloAir extends IPSModule
             return [];
         }
         return ($this->ctrl() === self::CTRL_C4)
-            ? ['Power', 'Stufe', 'OVREnable', 'BoostDauer']
-            : ['Power', 'Modus', 'BoostDauer'];
+            ? ['Power', 'Stufe', 'OVREnable', 'BoostDauer', 'BoostAktiv']
+            : ['Power', 'Modus', 'BoostDauer', 'BoostAktiv'];
     }
 
     // =====================================================================
@@ -265,6 +265,7 @@ class PoloAir extends IPSModule
         $this->WriteAttributeInteger('BoostPrev', $prev);
         $this->WriteAttributeInteger('BoostUntil', time() + $minutes * 60);
         $this->SetTimerInterval('BoostEnd', $minutes * 60 * 1000);
+        $this->SetValueSafe('BoostAktiv', true);
         return true;
     }
 
@@ -293,6 +294,7 @@ class PoloAir extends IPSModule
         $prev = $this->ReadAttributeInteger('BoostPrev');
         $this->WriteAttributeInteger('BoostPrev', -1);
         $this->WriteAttributeInteger('BoostUntil', 0);
+        $this->SetValueSafe('BoostAktiv', false);
 
         $ident = ($this->ctrl() === self::CTRL_C4) ? 'Stufe' : 'Modus';
         // Ausgangsstufe wiederherstellen; war sie nicht manuell stellbar
@@ -375,6 +377,7 @@ class PoloAir extends IPSModule
         }
 
         $this->syncWeekplanActive();
+        $this->SetValueSafe('BoostAktiv', $this->ReadAttributeInteger('BoostUntil') > time());
         $this->SetValueSafe('LastUpdate', time());
         $this->persistAvail();
         $this->SetStatus(102);
@@ -604,6 +607,21 @@ class PoloAir extends IPSModule
 
     public function RequestAction($Ident, $Value)
     {
+        // Stoßlüften starten/stoppen (Schalter für IPSView/WebFront)
+        if ($Ident === 'BoostAktiv') {
+            if (!$this->ReadPropertyBoolean('EnableWrite')) {
+                $this->LogMessage('Schreibzugriff ist in der Instanzkonfiguration deaktiviert.', KL_WARNING);
+                return;
+            }
+            $running = $this->ReadAttributeInteger('BoostUntil') > time();
+            if ($Value && !$running) {
+                $this->Boost();
+            } elseif (!$Value && $running) {
+                $this->BoostEnd();
+            }
+            return;
+        }
+
         // Stoßlüften-Dauer ist eine reine Symcon-Variable, kein Modbus-Register
         if ($Ident === 'BoostDauer') {
             if (!$this->ReadPropertyBoolean('EnableWrite')) {
@@ -813,7 +831,7 @@ class PoloAir extends IPSModule
             $ident = (string) ($payload['ident'] ?? '');
             $cmd = (string) ($payload['cmd'] ?? '');
             if (!in_array($cmd, ['resetAlarms', 'setScheduleDay', 'setWeekplan', 'createWeekplan', 'boost'], true)
-                && !in_array($ident, ['WochenplanAktiv', 'BoostDauer'], true)
+                && !in_array($ident, ['WochenplanAktiv', 'BoostDauer', 'BoostAktiv'], true)
                 && !isset($this->writeMap()[$ident])) {
                 http_response_code(400);
                 echo json_encode(['ok' => false, 'error' => 'invalid ident']);
@@ -888,7 +906,7 @@ class PoloAir extends IPSModule
     {
         $idents = [
             // gemeinsam
-            'Power', 'AutoMode', 'WochenplanAktiv', 'BoostDauer', 'StatusText', 'Ventilator', 'Rotor', 'Heizen', 'Kuehlen',
+            'Power', 'AutoMode', 'WochenplanAktiv', 'BoostDauer', 'BoostAktiv', 'StatusText', 'Ventilator', 'Rotor', 'Heizen', 'Kuehlen',
             'Stoerung', 'Warnung', 'AlarmText',
             'ZuluftTemp', 'WasserTemp', 'ZuluftVent', 'AbluftVent', 'Waermetauscher', 'ElHeizer',
             'Firmware', 'LastUpdate',
@@ -1658,6 +1676,7 @@ class PoloAir extends IPSModule
             ['AutoMode', 'AUTO-Modus', 0, '~Switch', 13, true, $w],
             ['WochenplanAktiv', 'Wochenplan aktiv', 0, '~Switch', 17, true, $w],
             ['BoostDauer', 'Dauer Stoßlüften', 1, 'PAIR.BoostMin', 18, true, $w],
+            ['BoostAktiv', 'Stoßlüften', 0, '~Switch', 19, true, $w],
             ['Ventilator', 'Ventilatoren', 0, 'PAIR.Aktiv', 20, true, false],
             ['Rotor', 'Wärmetauscher aktiv', 0, 'PAIR.Aktiv', 21, true, false],
             ['Heizen', 'Heizen', 0, 'PAIR.Aktiv', 22, true, false],
