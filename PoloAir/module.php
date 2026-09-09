@@ -607,6 +607,23 @@ class PoloAir extends IPSModule
 
     public function RequestAction($Ident, $Value)
     {
+        // Bool-Schalter je Stufe (für Button-Elemente in IPSView, die nur
+        // Bool-Variablen schalten und deren Status anzeigen können):
+        // Einschalten wechselt auf die Stufe, Ausschalten hat keine Bedeutung
+        // (aktiv bleibt, was am Gerät läuft – der nächste Poll gleicht ab)
+        if (preg_match('/^Stufe([123])Aktiv$/', (string) $Ident, $m)) {
+            if (!$this->ReadPropertyBoolean('EnableWrite')) {
+                $this->LogMessage('Schreibzugriff ist in der Instanzkonfiguration deaktiviert.', KL_WARNING);
+                return;
+            }
+            if ($Value) {
+                $this->RequestAction('Stufe', (int) $m[1]);
+            } else {
+                $this->syncStufeBools();
+            }
+            return;
+        }
+
         // Stoßlüften starten/stoppen (Schalter für IPSView/WebFront)
         if ($Ident === 'BoostAktiv') {
             if (!$this->ReadPropertyBoolean('EnableWrite')) {
@@ -754,7 +771,27 @@ class PoloAir extends IPSModule
             default:
                 $this->SetValueSafe($Ident, (int) $Value);
         }
+        if ($Ident === 'Stufe') {
+            $this->syncStufeBools((int) $Value);
+        }
         $this->persistAvail();
+    }
+
+    /**
+     * Hält die Bool-Schalter "Stufe 1/2/3 aktiv" synchron zur aktuellen Stufe.
+     */
+    private function syncStufeBools(?int $stufe = null): void
+    {
+        if ($this->ctrl() !== self::CTRL_C4) {
+            return;
+        }
+        if ($stufe === null) {
+            $vid = @$this->GetIDForIdent('Stufe');
+            $stufe = ($vid !== false && $vid > 0) ? (int) GetValue($vid) : -1;
+        }
+        for ($i = 1; $i <= 3; $i++) {
+            $this->SetValueSafe('Stufe' . $i . 'Aktiv', $stufe === $i);
+        }
     }
 
     private function assertRange($value, $min, $max, string $ident): void
@@ -1272,6 +1309,7 @@ class PoloAir extends IPSModule
             if ($g(1101) !== null) {
                 $stufe = (int) $g(1101);
                 $this->SetValueSafe('Stufe', $stufe);
+                $this->syncStufeBools($stufe);
             }
             $this->SetValueSafe('AutoMode', $g(1102) === 1);
             if ($this->ReadPropertyBoolean('EnableModeSettings')) {
@@ -1749,6 +1787,9 @@ class PoloAir extends IPSModule
 
             // --- C4 (PING2) ---
             ['Stufe', 'Lüftungsstufe', 1, 'PAIR.Stufe', 11, $c4, $c4 && $w],
+            ['Stufe1Aktiv', 'Stufe 1 aktiv', 0, '~Switch', 90, $c4, $c4 && $w],
+            ['Stufe2Aktiv', 'Stufe 2 aktiv', 0, '~Switch', 91, $c4, $c4 && $w],
+            ['Stufe3Aktiv', 'Stufe 3 aktiv', 0, '~Switch', 92, $c4, $c4 && $w],
             ['Saison', 'Saison (Winter)', 0, 'PAIR.Saison', 12, $c4, $c4 && $w],
             ['SollTemp', 'Temperatur-Sollwert', 2, 'PAIR.TempSollC4', 44, $c4, $c4 && $w],
             ['TempKorrektur', 'Temperatur-Korrektur', 2, 'PAIR.TempKorr', 45, $c4, $c4 && $w],

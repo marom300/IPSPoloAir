@@ -135,6 +135,13 @@ Für IPSView/WebFront gibt es zusätzlich die Schalter-Variable **„Stoßlüfte
 Schalter zeigt jederzeit an, ob gerade ein Boost läuft — einfach die Variable
 direkt mit einem Button/Schalter in der Visualisierung verknüpfen.
 
+Für Bool-basierte Button-Elemente (ein Schalter je Stufe mit Status-Rückmeldung,
+z. B. eigene IPSView-Elemente mit „ID Schalten"/„ID Status") gibt es die drei
+Schalter **„Stufe 1/2/3 aktiv"** (`Stufe1Aktiv`–`Stufe3Aktiv`): Genau der
+Schalter der laufenden Stufe ist `true` (→ Symbol einfärben), Einschalten
+wechselt auf diese Stufe. Ausschalten hat bewusst keine Wirkung — eine Stufe
+wird durch Wahl einer anderen abgelöst, nicht „ausgeschaltet".
+
 ### Geräte-Zeitprogramm vs. Symcon-Wochenplan
 
 Das interne C4-Zeitprogramm kann nur **3 Fenster pro Tag**, keine Fenster über
