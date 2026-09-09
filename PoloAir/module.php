@@ -270,6 +270,19 @@ class PoloAir extends IPSModule
     }
 
     /**
+     * Bricht ein laufendes Stoßlüften ab, OHNE die vorherige Stufe
+     * wiederherzustellen (die manuell gewählte Stufe bleibt stehen).
+     */
+    private function cancelBoost(): void
+    {
+        $this->SetTimerInterval('BoostEnd', 0);
+        $this->WriteAttributeInteger('BoostPrev', -1);
+        $this->WriteAttributeInteger('BoostUntil', 0);
+        $this->SetValueSafe('BoostAktiv', false);
+        $this->SendDebug('Boost', 'Stoßlüften durch manuelle Stufenwahl abgebrochen', 0);
+    }
+
+    /**
      * Wirksame Stoßlüften-Dauer: Variable (im Dashboard einstellbar),
      * sonst der Startwert aus der Konfiguration.
      */
@@ -727,6 +740,13 @@ class PoloAir extends IPSModule
             case 'AQSollwert':
                 $this->assertRange((int) $Value, 0, 2000, $Ident);
                 break;
+        }
+
+        // Manuelle Stufen-/Moduswahl bricht ein laufendes Stoßlüften ab –
+        // der neue Wunsch gilt sofort, keine spätere Rückstellung mehr
+        if (($Ident === 'Stufe' || $Ident === 'Modus')
+            && $this->ReadAttributeInteger('BoostUntil') > time()) {
+            $this->cancelBoost();
         }
 
         // C4: Im AUTO-Modus folgt das Gerät dem Wochenprogramm und ignoriert die
@@ -2028,6 +2048,18 @@ class PoloAir extends IPSModule
      */
     public function ScheduleAction(int $Level): void
     {
+        // Läuft gerade ein manuell gestartetes Stoßlüften, hat es Vorrang:
+        // Der Plan schaltet nicht sofort, sondern aktualisiert nur die Stufe,
+        // auf die nach dem Boost-Ende zurückgestellt wird.
+        if ($this->ReadAttributeInteger('BoostUntil') > time()) {
+            if ($Level >= 1) {
+                $max = ($this->ctrl() === self::CTRL_C4) ? 3 : 4;
+                $this->WriteAttributeInteger('BoostPrev', min($max, $Level));
+            }
+            $this->SendDebug('Boost', "Wochenplan-Schaltung (Stufe {$Level}) während Stoßlüften – wird nach Boost-Ende übernommen", 0);
+            return;
+        }
+
         if ($Level <= 0) {
             $this->RequestAction('Power', false);
             return;

@@ -128,7 +128,7 @@ Aufruf: `http://<Symcon-IP>:3777/hook/poloair`
 | `PAIR_CreateWeekplan(int $id)` | Legt einen **IPS-Wochenplan** unter der Instanz an, der die Stufe schaltet (Aktionen: Aus, Stufe 1–3). Flexibler als das Geräte-Zeitprogramm: beliebig viele Schaltpunkte, Zeiten über Mitternacht, grafische Bearbeitung. Gerät dabei auf Manuell lassen (AUTO aus). |
 | `PAIR_ScheduleAction(int $id, int $Level)` | Schaltziel des Wochenplans: 0 = Gerät aus, 1–3 = Stufe (schaltet bei Bedarf ein und von AUTO auf Manuell). Auch für eigene Skripte/Automationen nutzbar. |
 | `PAIR_SetWeekplanActive(int $id, bool $Active)` | Wochenplan aktivieren/pausieren. Alternativ über die Variable **„Wochenplan aktiv"** oder den Button in der Dashboard-Kachel; pausiert bleibt die zuletzt gestellte Stufe stehen (z. B. für Urlaub). |
-| `PAIR_Boost(int $id)` | Stoßlüften starten (Stufe 3 für die konfigurierte Dauer, danach automatisch zurück); erneuter Aufruf stoppt sofort. Auch für Taster/Automationen nutzbar. |
+| `PAIR_Boost(int $id)` | Stoßlüften starten (Stufe 3 für die konfigurierte Dauer, danach automatisch zurück); erneuter Aufruf stoppt sofort. Auch für Taster/Automationen nutzbar. **Manuelle Stufenwahl während des Boosts bricht ihn ab** (die gewählte Stufe bleibt); Wochenplan-Schaltungen während des Boosts werden vorgemerkt und nach Boost-Ende übernommen. |
 
 Für IPSView/WebFront gibt es zusätzlich die Schalter-Variable **„Stoßlüften"**
 (`BoostAktiv`): einschalten startet den Boost, ausschalten stoppt ihn, und der
