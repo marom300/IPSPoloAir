@@ -135,7 +135,8 @@ Unter den Aktionen trägt **„Filterwechsel eintragen“** einen Wechsel auch r
 ## Dashboard
 
 Die Seite „Anlage“ passt sich ab v2.20 der Fensterhöhe an und kommt am Tablet ohne Scrollen aus
-(ab etwa 860 × 420 Pixel, C4). Am Handy und bei zu wenig Platz wird normal gescrollt.
+(ab etwa 860 × 420 Pixel, C4). Ab v2.21 gilt das auch für „Details“; das Geräte-Zeitprogramm
+klappt dort über den Kacheln auf. Am Handy und bei zu wenig Platz wird normal gescrollt.
 
 Aufruf: `http://<Symcon-IP>:3777/hook/poloair`
 
