@@ -180,6 +180,27 @@ body.heat-on .heater{opacity:1}
   .hero{font-size:clamp(20px,7cqi,26px)}
 }
 
+/* Seite „Anlage“ ohne Scrollen: Kacheln behalten ihre Höhe, das Anlagenbild füllt den Rest.
+   Reicht der Platz trotzdem nicht (Handy, sehr flaches Fenster), wird normal gescrollt. */
+@media (min-width:860px) and (min-height:420px){
+  body.anlage{height:100dvh}
+  body.anlage .app{min-height:0}
+  body.anlage #pageAnlage{flex:1;min-height:0}
+  body.anlage .schema{flex:1 1 0;min-height:120px;display:flex}
+  body.anlage .schema svg{flex:1;min-width:0;height:100%;max-height:none}
+  body.anlage .tiles{flex:none}
+}
+@media (min-width:860px) and (max-height:640px){
+  body.anlage .app{gap:7px;padding:8px 10px 4px}
+  body.anlage #pageAnlage,body.anlage .tiles{gap:7px}
+  body.anlage .tile{padding:8px 11px;gap:4px}
+  body.anlage .hero{font-size:20px}
+  body.anlage .stepper button{height:28px}
+  body.anlage footer{display:none}
+  body.anlage .tiles{grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}
+}
+html{scrollbar-width:thin;scrollbar-color:#3a4a5c transparent}
+
 /* PIN-Dialog */
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:60}
 .overlay.show{display:flex}
@@ -776,6 +797,7 @@ async function resetAlarms() {
 // ---------- Seiten-Umschaltung ----------
 // (der Start-Aufruf steht am Skriptende, damit alle Variablen initialisiert sind)
 function switchPage(p) {
+  document.body.classList.toggle('anlage', p !== 'details');
   $('pageAnlage').style.display = (p === 'details') ? 'none' : '';
   $('pageDetails').style.display = (p === 'details') ? '' : 'none';
   $('navAnlage').classList.toggle('active', p !== 'details');
