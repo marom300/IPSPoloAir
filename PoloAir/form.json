@@ -98,9 +98,51 @@
                     "maximum": 120
                 }
             ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Filter",
+            "expanded": true,
+            "items": [
+                {
+                    "type": "NumberSpinner",
+                    "name": "FilterTage",
+                    "caption": "Filter hält bei Stufe 2 bzw. Normal",
+                    "suffix": " Tage",
+                    "minimum": 30,
+                    "maximum": 365
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "FilterVorwarnung",
+                    "caption": "Vorwarnung vor dem Wechsel",
+                    "suffix": " Tage",
+                    "minimum": 0,
+                    "maximum": 90
+                }
+            ]
         }
     ],
     "actions": [
+        {
+            "type": "RowLayout",
+            "items": [
+                {
+                    "type": "NumberSpinner",
+                    "name": "FilterDaysAgo",
+                    "caption": "Filter gewechselt vor",
+                    "suffix": " Tagen",
+                    "minimum": 0,
+                    "maximum": 1095,
+                    "value": 0
+                },
+                {
+                    "type": "Button",
+                    "caption": "Filterwechsel eintragen",
+                    "onClick": "echo PAIR_FilterChanged($id, $FilterDaysAgo) ? 'Filterwechsel eingetragen.' : 'Eintragen fehlgeschlagen.';"
+                }
+            ]
+        },
         {
             "type": "Button",
             "caption": "Verbindung testen",

@@ -109,6 +109,14 @@ class PoloAir extends IPSModule
         'PanelTemp', 'PanelFeuchte', 'PanelAQ'
     ];
 
+    // Filter-Nutzung: Gewicht je Lüftungsstufe (C4) bzw. Betriebsmodus (C6).
+    // Stufe 2 bzw. Normal = 1; mehr Luft bedeutet mehr Staub im Filter.
+    private const FILTER_WEIGHT = [0 => 0.0, 1 => 0.5, 2 => 1.0, 3 => 1.5, 4 => 2.0];
+    // Höchstalter eines Filters in Tagen, unabhängig von der Laufzeit (Hygiene)
+    private const FILTER_MAX_AGE = 365;
+    // So lange lässt sich "Filter gewechselt" rückgängig machen (Sekunden)
+    private const FILTER_UNDO = 600;
+
     /** @var array<string,bool> im aktuellen Poll gelieferte Idents */
     private $availNow = [];
 
@@ -130,6 +138,8 @@ class PoloAir extends IPSModule
         $this->RegisterPropertyString('PinCode', '');
         $this->RegisterPropertyBoolean('PinExemptBasic', true);
         $this->RegisterPropertyInteger('BoostMinutes', 30);
+        $this->RegisterPropertyInteger('FilterTage', 180);
+        $this->RegisterPropertyInteger('FilterVorwarnung', 14);
 
         // Adress-Offset: die Registernummern der Doku sind 1-basiert, auf dem Bus
         // meist 0-basiert (Registernummer-1). Wird automatisch erkannt. -99 = unbekannt.
@@ -144,6 +154,14 @@ class PoloAir extends IPSModule
         // Stoßlüften: gemerkte Ausgangsstufe und Endzeitpunkt
         $this->RegisterAttributeInteger('BoostPrev', -1);
         $this->RegisterAttributeInteger('BoostUntil', 0);
+
+        // Filterzähler: gewichtete Nutzung in Tagen, Zeitpunkt der letzten Zählung,
+        // Stand vor dem letzten Wechsel (Rückgängig) und ob eine beim Wechsel noch
+        // anstehende Service-Meldung des Geräts ignoriert wird
+        $this->RegisterAttributeFloat('FilterWear', 0);
+        $this->RegisterAttributeInteger('FilterTick', 0);
+        $this->RegisterAttributeString('FilterPrev', '');
+        $this->RegisterAttributeBoolean('FilterServiceAck', false);
 
         $this->RegisterTimer('Update', 0, 'PAIR_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('BoostEnd', 0, 'PAIR_BoostEnd($_IPS[\'TARGET\']);');
@@ -168,6 +186,8 @@ class PoloAir extends IPSModule
         if ($vid !== false && $vid > 0 && (int) GetValue($vid) < 5) {
             SetValue($vid, max(5, $this->ReadPropertyInteger('BoostMinutes')));
         }
+
+        $this->refreshFilter();
 
         if ($this->ReadPropertyBoolean('EnableDashboard')) {
             $this->RegisterHook(self::WEBHOOK);
@@ -324,6 +344,164 @@ class PoloAir extends IPSModule
     }
 
     // =====================================================================
+    // Filterzähler (reine Symcon-Rechnung, das Gerät wird nicht verändert)
+    // =====================================================================
+
+    /**
+     * Merkt einen Filterwechsel und startet den Zähler neu.
+     *
+     * @param int $DaysAgo Wechsel vor so vielen Tagen (0 = heute)
+     */
+    public function FilterChanged(int $DaysAgo): bool
+    {
+        if ($DaysAgo < 0 || $DaysAgo > 1095) {
+            return false;
+        }
+        $this->setFilterDate(time() - $DaysAgo * 86400);
+        return true;
+    }
+
+    /**
+     * Nimmt den letzten Filterwechsel zurück (nur kurz nach dem Eintragen).
+     */
+    public function FilterUndo(): bool
+    {
+        $prev = $this->filterPrev();
+        if ($prev === null) {
+            return false;
+        }
+        $this->SetValueSafe('FilterGewechselt', (int) $prev['date']);
+        $this->WriteAttributeFloat('FilterWear', (float) $prev['wear']);
+        $this->WriteAttributeBoolean('FilterServiceAck', (bool) $prev['ack']);
+        $this->WriteAttributeString('FilterPrev', '');
+        $this->refreshFilter();
+        return true;
+    }
+
+    private function setFilterDate(int $ts): void
+    {
+        $now = time();
+        // Einmal tippen genügt: ein versehentlicher zweiter Tipp darf den
+        // Stand für "Rückgängig" nicht überschreiben
+        if ($this->filterPrev() === null) {
+            $this->WriteAttributeString('FilterPrev', json_encode([
+                'date' => $this->filterDate(),
+                'wear' => $this->ReadAttributeFloat('FilterWear'),
+                'ack'  => $this->ReadAttributeBoolean('FilterServiceAck'),
+                'ts'   => $now
+            ]));
+        }
+        $this->SetValueSafe('FilterGewechselt', $ts);
+        // Zurückliegende Tage zählen mangels Daten wie Stufe 2
+        $this->WriteAttributeFloat('FilterWear', max(0, $now - $ts) / 86400);
+        $this->WriteAttributeInteger('FilterTick', $now);
+        $this->WriteAttributeBoolean('FilterServiceAck', $this->serviceActive());
+        $this->refreshFilter();
+    }
+
+    private function filterPrev(): ?array
+    {
+        $prev = json_decode($this->ReadAttributeString('FilterPrev'), true);
+        if (!is_array($prev) || time() - (int) ($prev['ts'] ?? 0) > self::FILTER_UNDO) {
+            return null;
+        }
+        return $prev;
+    }
+
+    private function filterDate(): int
+    {
+        $vid = @$this->GetIDForIdent('FilterGewechselt');
+        return ($vid !== false && $vid > 0) ? (int) GetValue($vid) : 0;
+    }
+
+    private function serviceActive(): bool
+    {
+        $vid = @$this->GetIDForIdent('ServiceFaellig');
+        return $vid !== false && $vid > 0 && (bool) GetValue($vid);
+    }
+
+    /**
+     * Zählt die Nutzung seit dem letzten Aufruf dazu (höchstens alle 10 Minuten).
+     */
+    private function countFilter(): void
+    {
+        $now = time();
+        $tick = $this->ReadAttributeInteger('FilterTick');
+        $dt = $now - $tick;
+        if ($tick <= 0 || $dt < 0) {
+            $this->WriteAttributeInteger('FilterTick', $now);
+        } elseif ($dt >= 600) {
+            if ($this->filterDate() > 0) {
+                // Nach einer längeren Lücke (Symcon/Gerät offline) ist die Stufe
+                // unbekannt -> wie Stufe 2 zählen
+                $w = ($dt > 3600) ? 1.0 : $this->filterWeight();
+                $this->WriteAttributeFloat('FilterWear', $this->ReadAttributeFloat('FilterWear') + $dt / 86400 * $w);
+            }
+            $this->WriteAttributeInteger('FilterTick', $now);
+        }
+        $this->refreshFilter();
+    }
+
+    private function filterWeight(): float
+    {
+        $vid = @$this->GetIDForIdent('Power');
+        if ($vid !== false && $vid > 0 && !GetValue($vid)) {
+            return 0.0;
+        }
+        $vid = @$this->GetIDForIdent(($this->ctrl() === self::CTRL_C4) ? 'Stufe' : 'Modus');
+        if ($vid === false || $vid <= 0) {
+            return 1.0;
+        }
+        $level = (int) GetValue($vid);
+        if ($this->ctrl() !== self::CTRL_C4 && $level === 10) {
+            return 0.0; // C6: Modus "Aus"
+        }
+        return self::FILTER_WEIGHT[$level] ?? 1.0;
+    }
+
+    /**
+     * Rechnet Nutzung, Restzeit und Status aus und schreibt die Variablen.
+     */
+    private function refreshFilter(): void
+    {
+        $service = $this->serviceActive();
+        $ack = $this->ReadAttributeBoolean('FilterServiceAck');
+        if (!$service && $ack) {
+            // Meldung wurde am Gerät zurückgesetzt -> die nächste zählt wieder
+            $this->WriteAttributeBoolean('FilterServiceAck', false);
+            $ack = false;
+        }
+
+        $date = $this->filterDate();
+        if ($date <= 0) {
+            $this->SetValueSafe('FilterNutzung', 0);
+            $this->SetValueSafe('FilterRest', 0);
+            $this->SetValueSafe('FilterStatus', $service ? 3 : 0);
+            return;
+        }
+
+        $total = max(30, $this->ReadPropertyInteger('FilterTage'));
+        $wear = $this->ReadAttributeFloat('FilterWear');
+        $age = max(0, time() - $date) / 86400;
+
+        // Restzeit mit der bisherigen durchschnittlichen Nutzung hochrechnen
+        $rate = ($age >= 14) ? min(2.0, max(0.25, $wear / $age)) : 1.0;
+        $rest = min(($total - $wear) / $rate, self::FILTER_MAX_AGE - $age);
+        $rest = max(0, (int) ceil($rest));
+        $used = max($wear / $total, $age / self::FILTER_MAX_AGE);
+
+        $status = 1;
+        if ($rest <= 0 || ($service && !$ack)) {
+            $status = 3;
+        } elseif ($rest <= $this->ReadPropertyInteger('FilterVorwarnung')) {
+            $status = 2;
+        }
+        $this->SetValueSafe('FilterNutzung', (int) min(100, floor($used * 100)));
+        $this->SetValueSafe('FilterRest', $rest);
+        $this->SetValueSafe('FilterStatus', $status);
+    }
+
+    // =====================================================================
     // Öffentliche Funktionen
     // =====================================================================
 
@@ -389,6 +567,7 @@ class PoloAir extends IPSModule
             return false;
         }
 
+        $this->countFilter();
         $this->syncWeekplanActive();
         $this->SetValueSafe('BoostAktiv', $this->ReadAttributeInteger('BoostUntil') > time());
         $this->SetValueSafe('LastUpdate', time());
@@ -652,6 +831,17 @@ class PoloAir extends IPSModule
             return;
         }
 
+        // Datum des Filterwechsels ist eine reine Symcon-Variable
+        if ($Ident === 'FilterGewechselt') {
+            $ts = (int) $Value;
+            // Datumsauswahl liefert für "heute" je nach Oberfläche auch spätere Uhrzeiten
+            if ($ts < time() - 1095 * 86400 || $ts > time() + 86400) {
+                throw new Exception('Das Datum des Filterwechsels darf nicht in der Zukunft oder mehr als 3 Jahre zurück liegen.');
+            }
+            $this->setFilterDate(min($ts, time()));
+            return;
+        }
+
         // Stoßlüften-Dauer ist eine reine Symcon-Variable, kein Modbus-Register
         if ($Ident === 'BoostDauer') {
             if (!$this->ReadPropertyBoolean('EnableWrite')) {
@@ -887,7 +1077,7 @@ class PoloAir extends IPSModule
             $payload = json_decode(file_get_contents('php://input'), true);
             $ident = (string) ($payload['ident'] ?? '');
             $cmd = (string) ($payload['cmd'] ?? '');
-            if (!in_array($cmd, ['resetAlarms', 'setScheduleDay', 'setWeekplan', 'createWeekplan', 'boost'], true)
+            if (!in_array($cmd, ['resetAlarms', 'setScheduleDay', 'setWeekplan', 'createWeekplan', 'boost', 'filterChanged', 'filterUndo'], true)
                 && !in_array($ident, ['WochenplanAktiv', 'BoostDauer', 'BoostAktiv'], true)
                 && !isset($this->writeMap()[$ident])) {
                 http_response_code(400);
@@ -922,6 +1112,12 @@ class PoloAir extends IPSModule
                     }
                 } elseif ($cmd === 'createWeekplan') {
                     $this->CreateWeekplan();
+                } elseif ($cmd === 'filterChanged') {
+                    $this->FilterChanged(0);
+                } elseif ($cmd === 'filterUndo') {
+                    if (!$this->FilterUndo()) {
+                        throw new Exception('Rückgängig ist nur 10 Minuten lang möglich');
+                    }
                 } elseif ($cmd === 'boost') {
                     $this->Boost();
                 } else {
@@ -965,6 +1161,7 @@ class PoloAir extends IPSModule
             // gemeinsam
             'Power', 'AutoMode', 'WochenplanAktiv', 'BoostDauer', 'BoostAktiv', 'StatusText', 'Ventilator', 'Rotor', 'Heizen', 'Kuehlen',
             'Stoerung', 'Warnung', 'AlarmText',
+            'FilterGewechselt', 'FilterNutzung', 'FilterRest', 'FilterStatus', 'ServiceFaellig',
             'ZuluftTemp', 'WasserTemp', 'ZuluftVent', 'AbluftVent', 'Waermetauscher', 'ElHeizer',
             'Firmware', 'LastUpdate',
             // C6
@@ -1008,6 +1205,8 @@ class PoloAir extends IPSModule
             'flowUnit'     => $this->ReadAttributeInteger('FlowUnit') === 1 ? 'l/s' : 'm³/h',
             'boostUntil'   => $this->ReadAttributeInteger('BoostUntil'),
             'boostMinutes' => $this->ReadPropertyInteger('BoostMinutes'),
+            'filterUndo'   => $this->filterPrev() !== null,
+            'filterAck'    => $this->ReadAttributeBoolean('FilterServiceAck'),
             'version'      => is_array($lib) ? (string) ($lib['Version'] ?? '') : ''
         ];
         foreach ($idents as $ident) {
@@ -1294,6 +1493,7 @@ class PoloAir extends IPSModule
             $flags = (int) ($g(1008) ?? 0);
             $code = (int) ($g(1009) ?? 0);
             $this->SetValueSafe('Warnung', $warn > 0);
+            $this->SetValueSafe('ServiceFaellig', ($warn & (1 << 14)) !== 0);
             $this->SetValueSafe('Stoerung', $flags > 0 || $code > 0);
 
             foreach (self::C4_WARN_BITS as $bit => $text) {
@@ -1742,6 +1942,10 @@ class PoloAir extends IPSModule
             ['Stoerung', 'Störung', 0, '~Alert', 26, true, false],
             ['Warnung', 'Warnung', 0, '~Alert', 27, true, false],
             ['AlarmText', 'Alarm-Meldungen', 3, '', 29, true, false],
+            ['FilterStatus', 'Filter', 1, 'PAIR.FilterStatus', 30, true, false],
+            ['FilterRest', 'Filter Restzeit', 1, 'PAIR.Tage', 31, true, false],
+            ['FilterNutzung', 'Filter-Nutzung (berechnet)', 1, 'PAIR.Pct', 32, true, false],
+            ['FilterGewechselt', 'Filter gewechselt am', 1, '~UnixTimestampDate', 33, true, true],
             ['ZuluftTemp', 'Zuluft-Temperatur', 2, 'PAIR.TempC', 41, true, false],
             ['WasserTemp', 'Wasserregister-Temperatur', 2, 'PAIR.TempC', 43, true, false],
             ['ZuluftVent', 'Zuluft-Ventilator', 2, 'PAIR.Prozent', 52, true, false],
@@ -1806,6 +2010,7 @@ class PoloAir extends IPSModule
             ['Firmware', 'Firmware', 3, '', 130, $c6, false],
 
             // --- C4 (PING2) ---
+            ['ServiceFaellig', 'Service-Meldung am Gerät', 0, '~Alert', 34, $c4, false],
             ['Stufe', 'Lüftungsstufe', 1, 'PAIR.Stufe', 11, $c4, $c4 && $w],
             ['Stufe1Aktiv', 'Stufe 1 aktiv', 0, '~Switch', 90, $c4, $c4 && $w],
             ['Stufe2Aktiv', 'Stufe 2 aktiv', 0, '~Switch', 91, $c4, $c4 && $w],
@@ -1857,6 +2062,17 @@ class PoloAir extends IPSModule
         $this->ProfileInt('PAIR.Minuten', ' min', 0, 300, 5, 'Clock');
         $this->ProfileInt('PAIR.OVRMin', ' min', 0, 90, 5, 'Clock');
         $this->ProfileInt('PAIR.BoostMin', ' min', 5, 120, 5, 'Clock');
+
+        $this->ProfileInt('PAIR.Tage', ' Tage', 0, 0, 0, 'Calendar');
+
+        if (!IPS_VariableProfileExists('PAIR.FilterStatus')) {
+            IPS_CreateVariableProfile('PAIR.FilterStatus', 1);
+            IPS_SetVariableProfileIcon('PAIR.FilterStatus', 'Repair');
+            IPS_SetVariableProfileAssociation('PAIR.FilterStatus', 0, 'Kein Wechseldatum', '', -1);
+            IPS_SetVariableProfileAssociation('PAIR.FilterStatus', 1, 'In Ordnung', '', 0x00A65E);
+            IPS_SetVariableProfileAssociation('PAIR.FilterStatus', 2, 'Bald wechseln', '', 0xE8A33D);
+            IPS_SetVariableProfileAssociation('PAIR.FilterStatus', 3, 'Wechseln', '', 0xE86A3D);
+        }
 
         if (!IPS_VariableProfileExists('PAIR.Aktiv')) {
             IPS_CreateVariableProfile('PAIR.Aktiv', 0);
@@ -1946,7 +2162,7 @@ class PoloAir extends IPSModule
             return;
         }
         $ac = $acIDs[0];
-        $skip = ['StatusText' => true, 'AlarmText' => true, 'Firmware' => true, 'LastUpdate' => true, 'BoostDauer' => true];
+        $skip = ['StatusText' => true, 'AlarmText' => true, 'Firmware' => true, 'LastUpdate' => true, 'BoostDauer' => true, 'FilterGewechselt' => true];
 
         $changed = false;
         foreach (IPS_GetChildrenIDs($this->InstanceID) as $cid) {

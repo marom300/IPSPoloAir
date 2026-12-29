@@ -58,6 +58,30 @@ per Tages-Editor konfigurierbar, inkl. „Für alle Tage übernehmen").
 *Nicht verfügbar bei C4:* Außen-/Abluft-Temperatur, Luftmengen in m³/h,
 Filter-Verschmutzung, Energiedaten, Luftqualitäts-Regelung, Alarm-Quittierung
 per Modbus. Das Dashboard blendet die betroffenen Anzeigen automatisch aus.
+Statt der Filter-Verschmutzung gibt es den berechneten **Filterzähler** (siehe unten).
+
+### Filterzähler (C4 und C6, ab v2.19)
+
+Das Modul rechnet mit, wie stark der Filter genutzt wurde, und meldet rechtzeitig
+den Wechsel. Es ist eine **Schätzung aus Laufzeit und Lüftungsstufe**, keine Messung.
+
+- Gewichtung: Stufe 1 (Abwesend) × 0,5 · Stufe 2 (Normal) × 1 · Stufe 3 (Intensiv) × 1,5 ·
+  Stufe 4 (Boost) × 2 · Standby/Aus × 0 · übrige C6-Modi × 1. Gezählt wird höchstens alle 10 Minuten;
+  Lücken über 1 Stunde (Symcon oder Gerät offline) zählen wie Stufe 2.
+- Unabhängig von der Nutzung ist der Filter spätestens nach **365 Tagen** fällig.
+- C4: Meldet das Gerät „Service fällig“ (Register 1007, Bit 14), steht der Filter sofort auf „Wechseln“.
+  Stand die Meldung beim Eintragen des Wechsels noch an, wird sie ignoriert, bis sie am
+  Gerät zurückgesetzt wurde. Das Zurücksetzen selbst geht nur am Bedienteil.
+- Im Dashboard (Kachel „Filter & Alarme“) trägt **„Filter gewechselt“** den Wechsel ein,
+  10 Minuten lang ist „Rückgängig“ möglich.
+
+| Variable | Ident | Bedeutung |
+|---|---|---|
+| Filter | `FilterStatus` | 0 = kein Wechseldatum, 1 = in Ordnung, 2 = bald wechseln, 3 = wechseln |
+| Filter Restzeit | `FilterRest` | geschätzte Tage bis zum Wechsel, nach 14 Tagen mit der eigenen Nutzung hochgerechnet |
+| Filter-Nutzung (berechnet) | `FilterNutzung` | 0–100 % |
+| Filter gewechselt am | `FilterGewechselt` | Datum, auch von Hand änderbar |
+| Service-Meldung am Gerät | `ServiceFaellig` | nur C4 |
 
 ## Installation
 
@@ -99,6 +123,15 @@ Voraussetzung: Das Gerät ist per LAN erreichbar und Port 502 ist offen
 | Grundfunktionen ohne PIN | an | Ein/Aus, Stufe (C4) bzw. Betriebsmodus (C6), Override sowie Stoßlüften inkl. Dauer sind auch bei gesetzter PIN direkt schaltbar. Sollwerte, Luftmengen, Timer, Zeitpläne und Alarm-Quittierung bleiben PIN-geschützt. Ohne Haken gilt die PIN für alles. |
 | Startwert Dauer Stoßlüften | 30 min | 5–120 min | Nur der Anfangswert. Die tatsächliche Dauer steht in der Variable **„Dauer Stoßlüften"** und ist direkt im Dashboard (Betrieb-Kachel) oder in der Visualisierung einstellbar. Stoßlüften = Stufe 3 für diese Dauer, danach automatisch zurück auf die vorherige Stufe (erneuter Klick stoppt sofort). |
 
+### Filter
+
+| Parameter | Standard | Bereich | Wirkung |
+|---|---|---|---|
+| Filter hält bei Stufe 2 bzw. Normal | 180 Tage | 30–365 Tage | Nutzungsdauer, nach der der Filter als voll gilt. Ist er beim Wechsel sehr schmutzig, kleiner stellen. |
+| Vorwarnung vor dem Wechsel | 14 Tage | 0–90 Tage | Ab dieser Restzeit steht der Filter auf „Bald wechseln“. 0 = keine Vorwarnung. |
+
+Unter den Aktionen trägt **„Filterwechsel eintragen“** einen Wechsel auch rückwirkend ein („vor x Tagen“).
+
 ## Dashboard
 
 Aufruf: `http://<Symcon-IP>:3777/hook/poloair`
@@ -120,6 +153,8 @@ Aufruf: `http://<Symcon-IP>:3777/hook/poloair`
 |---|---|
 | `PAIR_Update(int $id)` | Alle Register sofort lesen. |
 | `PAIR_TestConnection(int $id)` | Verbindungstest mit Kurz-Zusammenfassung (Firmware, Modus, Temperaturen). |
+| `PAIR_FilterChanged(int $id, int $DaysAgo)` | Filterwechsel eintragen (0 = heute, 7 = vor einer Woche), startet den Filterzähler neu. |
+| `PAIR_FilterUndo(int $id)` | Letzten Eintrag zurücknehmen (nur 10 Minuten lang). |
 | `PAIR_ResetAlarms(int $id)` | Alle aktiven Alarme quittieren. |
 | `PAIR_DumpRegisters(int $id)` | Alle Registerblöcke als Rohwerte ausgeben (Diagnose). |
 | `PAIR_ScanRegisters(int $id)` | Sucht rein lesend nach Registern, die über die Dokumentation hinaus existieren (z. B. zusätzliche Temperaturfühler). Dauert ~1 Minute. |

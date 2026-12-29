@@ -401,6 +401,11 @@ footer{color:var(--dim);font-size:10px;text-align:center;padding:2px 0 6px}
       <div class="hero"><span id="t_filter">–</span><small> Filter</small></div>
     </div>
     <div class="bar c6only"><i id="filterbar"></i></div>
+    <div class="hero" style="font-size:clamp(18px,7cqi,24px)"><span id="t_frest">–</span></div>
+    <div class="bar"><i id="frestbar"></i></div>
+    <div class="kv"><span class="k">Gewechselt am</span><span class="v" id="t_fdatum">–</span></div>
+    <div class="sub" id="t_fhint" style="display:none"></div>
+    <button class="toggle" id="btnFilter" style="flex:none" onclick="filterTap()">Filter gewechselt</button>
     <div class="kv"><span class="k">Aktive Alarme</span><span class="v" id="t_alarme">–</span></div>
     <button class="toggle c6only" id="btnAlarmReset" onclick="resetAlarms()">Alarme quittieren</button>
   </div>
@@ -743,6 +748,18 @@ async function doBoost() {
     toast('Stoßlüften fehlgeschlagen (' + e.message + ')');
   }
   setTimeout(load, 1200);
+}
+
+// Filterwechsel eintragen bzw. kurz danach zurücknehmen
+async function filterTap() {
+  const undo = !!D.filterUndo;
+  try {
+    const ok = await sendPost({cmd: undo ? 'filterUndo' : 'filterChanged'});
+    if (ok) toast(undo ? '✓ Wechsel zurückgenommen' : '✓ Filterwechsel eingetragen', 'ok');
+  } catch (e) {
+    toast('Speichern fehlgeschlagen (' + e.message + ')');
+  }
+  load();
 }
 
 async function resetAlarms() {
@@ -1311,6 +1328,22 @@ function render() {
   const fb = $('filterbar');
   fb.style.width = (fp < 0 ? 0 : fp) + '%';
   fb.style.background = fp < 50 ? 'var(--ok)' : (fp < 80 ? 'var(--warn)' : 'var(--err)');
+  // Filterzähler (0 = kein Datum, 1 = in Ordnung, 2 = bald, 3 = wechseln)
+  const fs = Number(D.FilterStatus || 0), rest = Number(D.FilterRest || 0);
+  const fr = $('t_frest');
+  fr.textContent = fs === 3 ? 'Filter wechseln' : (fs === 0 ? 'Kein Wechseldatum'
+    : 'Filter: noch ' + rest + (rest === 1 ? ' Tag' : ' Tage'));
+  fr.className = ['', 'res-ok', 'res-warn', 'res-bad'][fs] || '';
+  $('frestbar').style.width = (fs === 0 ? 0 : (fs === 3 ? 100 : Number(D.FilterNutzung || 0))) + '%';
+  $('frestbar').style.background = ['var(--ok)', 'var(--ok)', 'var(--warn)', 'var(--err)'][fs];
+  $('t_fdatum').textContent = D.FilterGewechselt > 0
+    ? new Date(D.FilterGewechselt * 1000).toLocaleDateString('de-AT', {day: '2-digit', month: '2-digit', year: 'numeric'}) : '–';
+  const hint = !D.ServiceFaellig ? '' : (D.filterAck
+    ? 'Service-Meldung am Gerät noch zurücksetzen' : 'Das Gerät meldet Service');
+  $('t_fhint').textContent = hint;
+  $('t_fhint').style.display = hint ? '' : 'none';
+  $('btnFilter').textContent = D.filterUndo ? '↩ Rückgängig' : 'Filter gewechselt';
+
   if (c4) {
     $('t_alarme').textContent = D.AlarmText || '–';
   } else {
